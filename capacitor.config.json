@@ -1,0 +1,6 @@
+{
+  "appId": "se.lonekollen.app",
+  "appName": "Lönekollen",
+  "webDir": "pwa",
+  "android": { "allowMixedContent": false }
+}

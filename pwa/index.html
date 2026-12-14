@@ -1,0 +1,836 @@
+<!doctype html>
+<html lang="sv"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<link rel="manifest" href="manifest.webmanifest"><meta name="theme-color" content="#0f2a3d"><link rel="icon" href="icons/icon-192.png"><link rel="apple-touch-icon" href="icons/icon-192.png">
+<title>Lönekollen Lokförare</title>
+<style>
+/* En kolumn: månad, jämförelse, pass, inställningar */
+:root{--bg:#f3f5f6;--card:#fff;--fg:#17222b;--mut:#5b6a76;--line:#d5dde3;--acc:#0b5c8c;--accfg:#fff;--bad:#b3261e;--good:#1d6b3a;--mark:#fff4cc;
+--disp:'Barlow Semi Condensed',system-ui,sans-serif;--body:'Source Sans 3',system-ui,sans-serif}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#10171d;--card:#18222a;--fg:#e6edf2;--mut:#98a9b6;--line:#2c3a45;--acc:#6cbbe8;--accfg:#08202f;--bad:#ff8a80;--good:#7fd49b;--mark:#3d3418;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#10171d;--card:#18222a;--fg:#e6edf2;--mut:#98a9b6;--line:#2c3a45;--acc:#6cbbe8;--accfg:#08202f;--bad:#ff8a80;--good:#7fd49b;--mark:#3d3418;color-scheme:dark}
+*{box-sizing:border-box}
+body{background:var(--bg);color:var(--fg);font:16px/1.45 var(--body);padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:20px 48px}
+main{max-width:820px;margin:0 auto;display:flex;flex-direction:column;gap:18px}
+h1,h2{font-family:var(--disp);margin:0;text-wrap:balance}h1{font-size:2rem}h2{font-size:1.35rem}
+section{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:16px;display:flex;flex-direction:column;gap:12px;min-width:0}
+.row{display:flex;flex-wrap:wrap;gap:10px;align-items:end}.between{justify-content:space-between;align-items:center}
+label{display:flex;flex-direction:column;gap:3px;font-size:.85rem;color:var(--mut);min-width:0}
+label.chk{flex-direction:row;align-items:center;gap:7px;color:var(--fg);font-size:.95rem}
+input,select{font:inherit;color:var(--fg);background:var(--bg);border:1px solid var(--line);border-radius:5px;padding:6px 8px;max-width:100%}
+input[type=number]{width:8.5em;text-align:right}
+button{font:600 .95rem var(--body);border-radius:5px;border:1px solid var(--acc);background:transparent;color:var(--acc);padding:7px 13px;cursor:pointer}
+button.main{background:var(--acc);color:var(--accfg)}button.del{border-color:var(--bad);color:var(--bad)}
+:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.mut{color:var(--mut);font-size:.9rem;margin:0}.warn{background:var(--mark);border-radius:5px;padding:9px 12px;margin:0;font-size:.95rem}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}
+th,td{padding:6px 8px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}
+th:first-child,td:first-child{text-align:left;white-space:normal;padding-left:0}
+th{font-size:.8rem;color:var(--mut);font-weight:600}
+tfoot td{font-weight:600;font-size:1.1rem;border-bottom:0}
+td input[type=number]{width:7.5em}
+.bad{color:var(--bad)}.good{color:var(--good)}
+.shift{border-top:1px solid var(--line);padding-top:10px;display:flex;flex-direction:column;gap:8px}
+.shift .top{display:flex;justify-content:space-between;gap:10px;align-items:center}
+.red{color:var(--bad);font-weight:600}
+.box{border:1px solid var(--acc);border-radius:6px;padding:12px;display:flex;flex-direction:column;gap:10px}
+.list{max-height:320px;overflow:auto;display:flex;flex-direction:column;gap:4px}
+button.link{border:0;padding:0;text-align:left;color:inherit;font:inherit;text-decoration:underline dotted;text-underline-offset:3px}
+td .detail{white-space:normal;text-align:left;display:flex;flex-direction:column;gap:6px;max-width:calc(100vw - 70px);position:sticky;left:0}
+.day{display:flex;flex-wrap:wrap;gap:4px 12px;justify-content:space-between;align-items:center;padding:4px 6px;border-radius:4px}.day.hit{background:var(--mark)}
+.day button{padding:2px 8px;font-size:.85rem}
+summary{cursor:pointer;font:700 1.35rem var(--disp)}details>div{display:flex;flex-direction:column;gap:12px;margin-top:12px}
+body{margin:0}</style>
+<main>
+<header class="row between"><div><h1>Lönekollen Lokförare</h1><p class="mut">SJ Stockholmståg, avtalet reviderat 2026-10-01. Alla belopp är före skatt.</p></div><p class="mut" id="saved" role="status"></p></header>
+<p class="warn" id="salwarn"></p>
+<section>
+  <div class="row between"><div class="row"><button id="prev" aria-label="Föregående månad">‹</button><label>Arbetad månad<input type="month" id="month"></label><button id="next" aria-label="Nästa månad">›</button></div>
+  <div class="row"><label class="main"><span>Importera iCal-fil (.ics)</span><input type="file" id="ics" accept=".ics,text/calendar"></label></div></div>
+  <div id="import"></div>
+</section>
+<section>
+  <h2 id="paytitle">Lön</h2>
+  <label>Importera lönespec (PDF eller textfil)<input type="file" id="pdf" accept=".pdf,.txt,.csv,application/pdf,text/plain"></label>
+  <label id="imgspecwrap" hidden>Lägg till från bild på lönespecen (skärmdump eller foto, flera sidor går bra)<input type="file" id="imgspec" accept="image/*" multiple></label>
+  <div id="specimport"></div>
+  <div class="row" id="clearrow"></div>
+  <div class="scroll"><table><thead><tr><th>Löneart</th><th>Antal</th><th>Programmet</th><th>Lönespecen</th><th>Skillnad</th></tr></thead><tbody id="lines"></tbody><tfoot id="total"></tfoot></table></div>
+  <div id="riks" class="row"></div>
+  <p class="mut">Fasta delar gäller utbetalningsmånaden. OB, övertid och andra rörliga delar kommer från den arbetade månaden. Skillnad = lönespec minus program, så ett minustal betyder att du kan ha fått för lite. Tryck på en löneart för att se vilka dagar den kommer ifrån.</p>
+  <div class="row" id="extra"></div>
+</section>
+<section>
+  <div class="row between"><h2>Frånvaro och ledighet</h2><button id="addabs">Lägg till</button></div>
+  <p class="mut">Registrera sjukdag, ledig mot annan dag eller lediga timmar. Sjuk (karens 20 % av veckotiden, därefter 20 % avdrag t o m dag 14) och lediga timmar (månadslön/175) räknas ut enligt kollektivavtalet. Fyll i ett eget belopp i kr (minus = avdrag) om lönekontoret räknar annorlunda. Beloppet visas under Frånvaro i jämförelsen och går att spåra till dagen.</p>
+  <div id="abs"></div>
+</section>
+<section>
+  <div class="row between"><h2>Arbetspass</h2><button class="main" id="add">Lägg till pass</button></div>
+  <label>Lägg till dagar från turinnehåll (PDF, flera filer går bra)<input type="file" id="turpdf" accept=".pdf,application/pdf" multiple></label>
+  <label id="imgturwrap" hidden>Lägg till dag från bild på turinnehållet<input type="file" id="imgtur" accept="image/*" multiple></label>
+  <div id="turimport"></div>
+  <p class="mut" id="sum"></p>
+  <div id="shifts"></div>
+</section>
+<section><details id="det"><summary>Lön, tillägg och inställningar</summary><div id="settings"></div></details></section>
+<section><details><summary>Så räknar programmet</summary><div>
+<p class="mut"><b>OB</b> betalas bara på ordinarie tid. Enkel 19–22. Kvalificerad: natt 22–06, helg från fredag 19 till måndag 07, klämdagar och vissa röda dagar. Storhelg: påsk, pingst, midsommar, jul, nyår och nationaldagen.</p>
+<p class="mut"><b>Rast</b> är obetald. De första 15 minuterna är betalda om rasten ligger vid tågtjänst, rast mellan 22 och 06 är betald och uppehåll under 30 minuter räknas som arbetstid.</p>
+<p class="mut"><b>Övertid</b>: lön/94 helgfria vardagar 06–20, annars lön/72. Kortare tid än 15 minuter ersätts inte. Lönen inkluderar fasta tillägg. Övertid som tas ut i ledighet ska inte fyllas i.</p>
+<p class="mut"><b>Räknas inte automatiskt</b>: sjukavdrag från dag 15, VAB och annan frånvaro, mertid vid deltid, semestertillägg på rörliga delar, övertid vid avstämning av begränsningsperioden och skatt. Skriv sådant under Övrigt.</p>
+</div></details></section>
+</main>
+<script src="vendor/pdf.min.js"></script>
+<script>
+const DAY=864e5;
+const D=s=>Date.parse(s+'T00:00:00Z');
+const iso=t=>new Date(t).toISOString().slice(0,10);
+const dow=t=>new Date(t).getUTCDay();
+const addDays=(s,n)=>iso(D(s)+n*DAY);
+const hm=s=>{const[a,b]=s.split(':').map(Number);return a*60+b};
+function easter(y){const a=y%19,b=Math.floor(y/100),c=y%100,d=Math.floor(b/4),e=b%4,f=Math.floor((b+8)/25),g=Math.floor((b-f+1)/3),h=(19*a+b-d-g+15)%30,i=Math.floor(c/4),k=c%4,l=(32+2*e+2*i-h-k)%7,m=Math.floor((a+11*h+22*l)/451),mo=Math.floor((h+l-7*m+114)/31),da=((h+l-7*m+114)%31)+1;return iso(Date.UTC(y,mo-1,da))}
+const firstDow=(s,w)=>{while(dow(D(s))!==w)s=addDays(s,1);return s};
+const HC={};
+function year(y){
+  if(HC[y])return HC[y];
+  const E=easter(y),mid=firstDow(y+'-06-19',5),all=firstDow(y+'-10-31',6);
+  const names={[y+'-01-01']:'Nyårsdagen',[y+'-01-06']:'Trettondedag jul',[addDays(E,-2)]:'Långfredagen',[E]:'Påskdagen',[addDays(E,1)]:'Annandag påsk',[y+'-05-01']:'Första maj',[addDays(E,39)]:'Kristi himmelsfärdsdag',[addDays(E,49)]:'Pingstdagen',[y+'-06-06']:'Nationaldagen',[addDays(mid,1)]:'Midsommardagen',[all]:'Alla helgons dag',[y+'-12-25']:'Juldagen',[y+'-12-26']:'Annandag jul'};
+  const eves={[mid]:'Midsommarafton',[y+'-12-24']:'Julafton',[y+'-12-31']:'Nyårsafton'};
+  return HC[y]={E,names,eves,pingstafton:addDays(E,48),mid};
+}
+const holiday=d=>year(+d.slice(0,4)).names[d];
+const red=d=>dow(D(d))===0||!!holiday(d);
+const nextVardag=d=>{do{d=addDays(d,1)}while(red(d));return d};
+const abs=(d,min)=>D(d)/6e4+min;
+const IC={};
+function intervals(y){
+  if(IC[y])return IC[y];
+  const stor=[],kval=[];
+  for(const yy of [y-1,y,y+1]){
+    const Y=year(yy);
+    stor.push([abs(addDays(Y.E,-3),1140),abs(addDays(Y.E,2),420)]);
+    stor.push([abs(yy+'-06-06',0),abs(yy+'-06-06',1440)]);
+    for(const eve of [Y.pingstafton,Y.mid,yy+'-12-24',yy+'-12-31'])stor.push([abs(addDays(eve,-1),1140),abs(nextVardag(eve),420)]);
+    for(const h of [yy+'-01-06',yy+'-05-01',addDays(Y.E,39)])kval.push([abs(addDays(h,-1),1140),abs(nextVardag(h),420)]);
+  }
+  return IC[y]={stor,kval};
+}
+/* OB-klass för en minut: 3 storhelg, 2 kvalificerad, 1 enkel, 0 ingen */
+function obClass(t){
+  const day=Math.floor(t/1440),m=t-day*1440,d=iso(day*DAY),w=dow(day*DAY);
+  const I=intervals(+d.slice(0,4)),inside=a=>a.some(([s,e])=>t>=s&&t<e);
+  if(inside(I.stor))return 3;
+  if((w===5&&m>=1140)||w===6||w===0||(w===1&&m<420))return 2;
+  if(inside(I.kval))return 2;
+  if(!red(d)&&red(addDays(d,-1))&&red(addDays(d,1)))return 2;
+  if(m>=1320||m<360)return 2;
+  if(m>=1140)return 1;
+  return 0;
+}
+/* Sommar-/vintertid: hur många verkliga minuter en klockminut motsvarar */
+function dst(t){
+  const day=Math.floor(t/1440),m=t-day*1440;
+  if(m<120||m>=180||dow(day*DAY)!==0)return 1;
+  const d=iso(day*DAY),mo=d.slice(5,7),dd=+d.slice(8);
+  if(dd<25)return 1;
+  return mo==='03'?0:mo==='10'?2:1;
+}
+function span(date,a,b){const s=abs(date,hm(a));let e=abs(date,hm(b));if(e<=s)e+=1440;return[s,e]}
+function within(date,anchor,a,b){let[s,e]=span(date,a,b);if(s<anchor-240){s+=1440;e+=1440}return[s,e]}
+/* Betalda minuter i ett pass */
+function calcShift(p,all){
+  const r={work:0,unpaid:0,ovl:0,ob:[0,0,0,0],otDay:0,otOther:0,days:{}};
+  const dd=t=>{const k=iso(Math.floor(t/1440)*DAY);return r.days[k]||(r.days[k]={ob:[0,0,0,0],otDay:0,otOther:0,work:0,unpaid:0})};
+  const ord=p.start&&p.end?span(p.date,p.start,p.end):null;
+  const ot=p.otStart&&p.otEnd?within(p.date,ord?ord[0]:abs(p.date,0),p.otStart,p.otEnd):null;
+  /* Fristående övertidspass samma dag: tiden räknas inte som ordinarie tid */
+  const xot=(all&&ord?all.filter(q=>q!==p&&q.date===p.date&&!q.start&&q.otStart&&q.otEnd).map(q=>within(p.date,ord[0],q.otStart,q.otEnd)):[]);
+  if(ord){
+    let br=null;
+    if(p.brStart&&p.brEnd)br=within(p.date,ord[0],p.brStart,p.brEnd);
+    const brLen=br?br[1]-br[0]:0;
+    for(let t=ord[0];t<ord[1];t++){
+      if((ot&&t>=ot[0]&&t<ot[1])||xot.some(x=>t>=x[0]&&t<x[1])){r.ovl+=dst(t);continue}
+      const w=dst(t);
+      if(br&&t>=br[0]&&t<br[1]&&!p.brPaid&&(p.brForce||brLen>=30)){
+        if(p.brForce){r.unpaid+=w;dd(t).unpaid+=w;continue}
+        const m=((t%1440)+1440)%1440;
+        const night=m>=1320||m<360, first15=p.train&&t<br[0]+15;
+        if(!night&&!first15){r.unpaid+=w;dd(t).unpaid+=w;continue}
+      }
+      r.work+=w;dd(t).work+=w;
+      const c=p.obMode&&p.obMode!=='auto'?+p.obMode:obClass(t);
+      r.ob[c]+=w;dd(t).ob[c]+=w;
+    }
+  }
+  if(ot){
+    let len=0,last='otOther',lastT=ot[0];
+    for(let t=ot[0];t<ot[1];t++){
+      const day=Math.floor(t/1440),m=t-day*1440,d=iso(day*DAY),w=dow(day*DAY);
+      const eve=year(+d.slice(0,4)).eves[d];
+      let k=(w>=1&&w<=5&&!holiday(d)&&!eve&&!p.fridag&&m>=360&&m<1200)?'otDay':'otOther';
+      if(p.otMode==='day')k='otDay';if(p.otMode==='other')k='otOther';
+      r[k]+=dst(t);dd(t)[k]+=dst(t);len+=dst(t);last=k;lastT=t;
+    }
+    if(len<15){r.otDay=0;r.otOther=0;for(const x of Object.values(r.days)){x.otDay=0;x.otOther=0}}
+    else if(p.otMin3&&len<180){r[last]+=180-len;dd(lastT)[last]+=180-len}
+  }
+  return r;
+}
+const rateAt=(rates,d)=>{const s=[...rates].sort((a,b)=>a.from.localeCompare(b.from));let r=s[0];for(const x of s)if(x.from<=d)r=x;return r};
+const addMonth=(ym,n)=>{const[y,m]=ym.split('-').map(Number);return iso(Date.UTC(y,m-1+n,1)).slice(0,7)};
+const round=x=>Math.round((x+Number.EPSILON)*100)/100;
+/* Lönerader för tjänstgöringsmånad ym (rörliga delar betalas månaden efter) */
+function calcMonth(S,shifts,ym,extra){
+  const pay=addMonth(ym,1),F=rateAt(S.rates,pay+'-01'),T=S.table;
+  const L={};let cp=null;
+  const add=(id,label,qty,unit,amount)=>{if(!L[id])L[id]={id,label,qty:0,unit,amount:0,days:{}};L[id].qty+=qty;L[id].amount+=amount;
+    if(cp){const d=L[id].days[cp.date]||(L[id].days[cp.date]={date:cp.date,qty:0,amount:0});d.qty+=qty;d.amount+=amount}};
+  const fixed=r=>r.lon+(S.vik?r.vik:0)+(S.utb?r.utb:0)+r.indiv;
+  add('lon','Månadslön',1,'',F.lon);
+  if(S.vik)add('vik','Vikarietillägg (skubb)',1,'',F.vik);
+  if(S.utb)add('utb','Utbildare/instruktör',1,'',F.utb);
+  if(S.rese)add('rese','Reseförmån (SL-kort)',1,'',+(S.reseBelopp??927));
+  if(F.indiv)add('indiv','Individuellt lönetillägg',1,'',F.indiv);
+  const prevDay=addDays(ym+'-01',-1);
+  for(const p of shifts.filter(p=>p.date.startsWith(ym)||p.date===prevDay).sort((a,b)=>a.date.localeCompare(b.date))){
+    const c=calcShift(p,shifts);
+    /* OB och övertid hör till kalenderdagen då tiden infaller, som på lönespecen */
+    for(const[d,x]of Object.entries(c.days)){
+      if(!d.startsWith(ym))continue;
+      cp={date:d};
+      const R=rateAt(S.rates,d),ob=R.ob[T];
+      [['ob1','OB enkel',1,0],['ob2','OB kvalificerad',2,1],['ob3','OB storhelg',3,2]].forEach(([id,l,k,i])=>{if(x.ob[k])add(id,l,x.ob[k]/60,'h',x.ob[k]/60*ob[i])});
+      if(x.otDay)add('otd','Övertid vardag 06–20 (lön/94)',x.otDay/60,'h',x.otDay/60*fixed(R)/94);
+      if(x.otOther)add('oto','Övertid övrig tid (lön/72)',x.otOther/60,'h',x.otOther/60*fixed(R)/72);
+    }
+    if(!p.date.startsWith(ym))continue;
+    cp=p;const R=rateAt(S.rates,p.date);
+    for(const[id,l,key]of[['tfs','Tidsförskjutningstillägg','tfs'],['vral','Vikarietillägg vrålskubb','vral'],['kryss','Kryssdagsersättning','kryss'],['undv','Undervisningstillägg','undv'],['korl','Körlärare/handledare','korl']]){
+      const n=+p[id]||0;if(n)add(id,l,n,'st',n*R[key]);
+    }
+  }
+  cp=null;
+  for(const a of absCalc(S,(extra&&extra.absence)||[],d=>fixed(rateAt(S.rates,d)))){if(!a.total||!a.date)continue;cp={date:a.date};add('franv','Frånvaro / ledighet',1,'',a.total)}
+  cp=null;
+  const x=extra||{},R=rateAt(S.rates,ym+'-28'),ob=R.ob[T];
+  const man=(id,l,n,rate,u)=>{n=+n||0;if(n)add(id,l,n,u,n*rate)};
+  man('ber1','Beredskap enkel',x.ber1,R.ber[0],'h');man('ber2','Beredskap kvalificerad',x.ber2,R.ber[1],'h');man('ber3','Beredskap storhelg',x.ber3,R.ber[2],'h');
+  man('rest1','Restid',x.rest1,ob[3],'h');man('rest2','Restid före ledig dag',x.rest2,ob[4],'h');
+  man('sem','Semestertillägg 0,8 % per dag',x.sem,F.lon*0.008,'dgr');
+  man('other','Övrigt (tillägg eller avdrag)',x.other?1:0,+x.other||0,'');
+  return{pay,lines:Object.values(L).map(l=>({...l,amount:round(l.amount)}))};
+}
+/* Vilka dagar kan förklara en skillnad? diff = lönespec minus uträknat */
+function explain(line,diff,specDays){
+  const days=Object.values(line.days||{}).sort((a,b)=>a.date.localeCompare(b.date));
+  if(specDays&&Object.keys(specDays).length){
+    const all=[...new Set([...days.map(d=>d.date),...Object.keys(specDays)])].sort();
+    return{type:'dated',dates:all.filter(d=>Math.abs((specDays[d]||0)-(line.days&&line.days[d]?line.days[d].amount:0))>=1)};
+  }
+  const gap=Math.abs(diff),near=x=>Math.abs(x-gap)<1;
+  const hours=line.unit==='h'&&line.qty?gap/(line.amount/line.qty):null;
+  if(diff<0){
+    const one=days.filter(d=>near(d.amount)).map(d=>[d.date]);
+    if(one.length)return{type:'match',sets:one,hours};
+    const two=[];
+    for(let i=0;i<days.length;i++)for(let j=i+1;j<days.length;j++)if(near(days[i].amount+days[j].amount))two.push([days[i].date,days[j].date]);
+    if(two.length)return{type:'match',sets:two.slice(0,5),hours};
+  }
+  return{type:'none',hours};
+}
+/* iCal */
+function icsLocal(val,params){
+  const m=val.match(/^(\d{4})(\d\d)(\d\d)(?:T(\d\d)(\d\d)(\d\d)?(Z)?)?$/);
+  if(!m||!m[4])return null;
+  if(m[7]){
+    const f=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Stockholm',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
+    const s=f.format(new Date(Date.UTC(+m[1],m[2]-1,+m[3],+m[4],+m[5])));
+    return{date:s.slice(0,10),time:s.slice(11,16)};
+  }
+  return{date:`${m[1]}-${m[2]}-${m[3]}`,time:`${m[4]}:${m[5]}`};
+}
+function parseICS(text){
+  const lines=text.replace(/\r\n?/g,'\n').replace(/\n[ \t]/g,'').split('\n');
+  const events=[],skipped={allDay:0,repeat:0};let e=null,depth=0;
+  const un=s=>s.replace(/\\n/gi,' ').replace(/\\([,;\\])/g,'$1');
+  for(const line of lines){
+    if(line==='BEGIN:VEVENT'){e={};depth=0;continue}
+    if(!e)continue;
+    if(line.startsWith('BEGIN:')){depth++;continue}
+    if(line.startsWith('END:')&&line!=='END:VEVENT'){depth--;continue}
+    if(line==='END:VEVENT'){
+      if(e.status!=='CANCELLED'&&e.start){
+        const a=icsLocal(e.start);let b=e.end?icsLocal(e.end):null;
+        if(a&&!b&&e.dur){const m=e.dur.match(/^P(?:T)?(?:(\d+)H)?(?:(\d+)M)?/);if(m){const t=abs(a.date,hm(a.time))+(+m[1]||0)*60+(+m[2]||0);b={time:String(Math.floor((t%1440)/60)).padStart(2,'0')+':'+String(t%60).padStart(2,'0')}}}
+        if(a&&b&&b.date&&a.date===b.date&&a.time===b.time)skipped.zero=(skipped.zero||0)+1;
+        else if(!a||!b)skipped.allDay++;
+        else{
+          if(e.rrule)skipped.repeat++;
+          const title=un(e.summary||''),text=title+' '+un(e.desc||'');
+          const br=text.match(/\brast\D{0,12}?(\d{1,2})[:.](\d\d)\s*[-–]\s*(\d{1,2})[:.](\d\d)/i);
+          const p2=n=>String(n).padStart(2,'0');
+          events.push({uid:(e.uid||'')+'|'+(e.rid||a.date+a.time),date:a.date,start:a.time,end:b.time,title,
+            brStart:br?p2(br[1])+':'+br[2]:'',brEnd:br?p2(br[3])+':'+br[4]:''});
+        }
+      }
+      e=null;continue;
+    }
+    if(depth)continue;
+    const i=line.indexOf(':');if(i<0)continue;
+    const key=line.slice(0,i).split(';')[0].toUpperCase(),v=line.slice(i+1);
+    const map={DTSTART:'start',DTEND:'end',DURATION:'dur',SUMMARY:'summary',DESCRIPTION:'desc',UID:'uid','RECURRENCE-ID':'rid',STATUS:'status',RRULE:'rrule'};
+    if(map[key])e[map[key]]=v.trim();
+  }
+  events.sort((a,b)=>(a.date+a.start).localeCompare(b.date+b.start));
+  return{events,skipped};
+}
+/* Frånvaroavdrag enligt kollektivavtalet §12 mom 4:1 (sjuk, t o m dag 14) och §14 mom 3 c (ledig utan lön, timmar) */
+function absCalc(S,list,monthly){
+  const vt=+S.veckotid||40,out=[];let last=null,karens=0;
+  for(const a of [...list].sort((x,y)=>(x.date||'').localeCompare(y.date||''))){
+    const hrs=+a.hours>0?+a.hours:vt/5,mon=monthly(a.date||'2026-01-01');
+    let auto=0,how='';
+    if(a.type==='sjuk'){
+      const hr=mon*12/(52*vt);
+      if(last===null||(Date.parse(a.date)-Date.parse(last))/864e5>6)karens=vt*0.2;
+      const k=Math.min(hrs,karens);karens-=k;last=a.date;
+      auto=-(k*hr+(hrs-k)*hr*0.2);
+      how='karens '+k.toFixed(2).replace('.',',')+' h à '+hr.toFixed(2).replace('.',',')+' kr, resten 20 % avdrag';
+    }else if(a.type==='timmar'){auto=-hrs*mon/175;how=hrs.toFixed(2).replace('.',',')+' h × lön/175'}
+    else if(a.type==='byte'){how='inget löneavdrag'}
+    const manual=a.amount===''||a.amount==null?null:+a.amount;
+    out.push({...a,auto:Math.round(auto*100)/100,how,total:manual!==null?manual:Math.round(auto*100)/100});
+  }
+  return out;
+}
+const DEFAULTS=()=>{
+  const base={lon:49318,vik:491,utb:6322,indiv:0,tfs:233,vral:308,kryss:2000,undv:317,korl:530};
+  return{table:'seko',veckotid:40,vik:false,rese:false,reseBelopp:927,utb:false,defBreak:30,filter:'',rates:[
+    {from:'2025-05-01',...base,ob:{seko:[23.82,53.20,119.53,81.51,122.20],st:[23.87,53.27,119.71,81.63,122.37]},ber:[41,61,77]},
+    {from:'2026-05-01',...base,ob:{seko:[24.49,54.69,122.88,83.79,125.62],st:[24.54,54.76,123.06,83.92,125.80]},ber:[42,63,79]}]};
+};
+const $=id=>document.getElementById(id);
+function h(tag,attr,...kids){const e=document.createElement(tag);for(const[k,v]of Object.entries(attr||{})){if(k.startsWith('on'))e[k]=v;else if(k in e&&k!=='list')e[k]=v;else e.setAttribute(k,v)}e.append(...kids.filter(k=>k!=null&&k!==false));return e}
+const kr=n=>n.toLocaleString('sv-SE',{minimumFractionDigits:2,maximumFractionDigits:2});
+const hmin=m=>{m=Math.round(m);return Math.floor(m/60)+':'+String(m%60).padStart(2,'0')};
+const hdec=m=>hmin(m)+' ('+num(m/60)+' h)';
+const qtyTxt=(q,u)=>u==='h'?hmin(q*60)+' ('+num(q)+' h)':num(q)+' '+u;
+const num=n=>n.toLocaleString('sv-SE',{maximumFractionDigits:2});
+const MN=['januari','februari','mars','april','maj','juni','juli','augusti','september','oktober','november','december'];
+const mname=ym=>MN[+ym.slice(5)-1]+' '+ym.slice(0,4);
+let clearAsk=false,openLine=null,S=DEFAULTS(),months={},cur=new Date().toLocaleDateString('sv-SE').slice(0,7),db=null,base='',pending=null,dirty=new Set(),timer=null,open=null;
+const M=ym=>months[ym]||(months[ym]={shifts:[],extra:{},spec:{},deleted:[]});
+const norm=m=>({...m,shifts:m.shifts||[],extra:m.extra||{},spec:m.spec||{},deleted:m.deleted||[]});
+const status=t=>$('saved').textContent=t;
+function save(key){dirty.add(key);clearTimeout(timer);timer=setTimeout(flush,700);status('Sparar …')}
+let writing=false;
+async function flush(){
+  if(writing){timer=setTimeout(flush,500);return}
+  writing=true;
+  const keys=[...dirty];dirty.clear();
+  try{localStorage.setItem('lonekollen',JSON.stringify({S,months}))}catch(e){}
+  try{
+    if(db){for(const k of keys)await db.doc(base+'/'+k).set(JSON.parse(JSON.stringify(k==='settings'?S:M(k.slice(2)))));status('Sparat på ditt konto')}
+    else status('Sparat i den här webbläsaren');
+  }catch(e){keys.forEach(k=>dirty.add(k));status('Kunde inte spara till kontot. Försöker igen vid nästa ändring.')}
+  writing=false;
+}
+const saveM=ym=>save('m-'+(ym||cur));
+async function load(){
+  try{const l=JSON.parse(localStorage.getItem('lonekollen'));if(l){S={...S,...l.S};months=l.months||{}}}catch(e){}
+  try{
+    if(!window.claude)return;
+    const[d,u]=await Promise.all([claude.use('db'),claude.use('user')]);
+    const id=u&&await u.id();if(!d||!id)return;
+    const snap=await d.collection('data/users/'+id).get();
+    base='data/users/'+id;db=d;
+    for(const doc of snap.docs){const v=JSON.parse(JSON.stringify(doc.data()));if(doc.id==='settings')S={...DEFAULTS(),...v};else if(doc.id.startsWith('m-'))months[doc.id.slice(2)]=norm(v)}
+    status('Sparas på ditt konto');
+  }catch(e){status('Kunde inte läsa från kontot. Ändringar sparas i webbläsaren.')}
+}
+function field(label,obj,key,type,after,attr){
+  const i=h('input',{type,...attr});
+  if(type==='checkbox')i.checked=!!obj[key];else i.value=obj[key]??'';
+  i.onchange=()=>{obj[key]=type==='checkbox'?i.checked:type==='number'?(i.value===''?'':+i.value):i.value;after()};
+  return type==='checkbox'?h('label',{className:'chk'},i,label):h('label',{},label,i);
+}
+function pick(label,obj,key,opts,after){
+  const s=h('select',{},...opts.map(([v,t])=>h('option',{value:v},t)));
+  s.value=obj[key]??opts[0][0];s.onchange=()=>{obj[key]=s.value;after()};
+  return h('label',{},label,s);
+}
+function renderPay(){
+  const m=M(cur),res=calcMonth(S,allShifts(cur),cur,{...m.extra,absence:m.absence});
+  $('paytitle').textContent='Lön som betalas ut i '+mname(res.pay);
+  let tot=0,spec=0,filled=0,matched=0;
+  const body=$('lines');body.replaceChildren();
+  for(const[k,v]of Object.entries(m.spec))if(v!==''&&v!=null&&!res.lines.some(l=>l.id===k))res.lines.push({id:k,label:NAMES[k]||k,unit:'',qty:0,amount:0});
+  for(const l of res.lines){
+    tot+=l.amount;
+    const raw=m.spec[l.id],has=raw!==''&&raw!=null,diff=has?round(raw-l.amount):null;
+    if(has){spec+=+raw;filled++;matched+=l.amount}
+    const i=h('input',{type:'number',step:'0.01',id:'spec-'+l.id,value:has?raw:''});
+    i.setAttribute('aria-label','Belopp på lönespecen för '+l.label);
+    i.onchange=()=>{m.spec[l.id]=i.value===''?'':+i.value;if(m.specDays)delete m.specDays[l.id];saveM();renderPay()};
+    const sd=m.specDays&&m.specDays[l.id],can=Object.keys(l.days||{}).length||sd,off=diff!=null&&Math.abs(diff)>=1;
+    const name=can?h('button',{className:'link',onclick:()=>{openLine=openLine===l.id?null:l.id;renderPay()}},(openLine===l.id?'▾ ':'▸ ')+l.label):l.label;
+    if(can)name.setAttribute('aria-expanded',openLine===l.id);
+    body.append(h('tr',{},h('td',{},name),h('td',{},l.unit?qtyTxt(l.qty,l.unit):''),h('td',{},kr(l.amount)),h('td',{},i),
+      h('td',{className:diff==null?'':Math.abs(diff)<1?'good':'bad'},diff==null?'':Math.abs(diff)<1?'Stämmer':kr(diff))));
+    if(can&&openLine===l.id)body.append(h('tr',{},h('td',{colSpan:5},dayDetail(l,off?diff:null,sd))));
+  }
+  const d=round(spec-matched);
+  $('total').replaceChildren(h('tr',{},h('td',{},'Summa brutto'),h('td',{}),h('td',{},kr(tot)),h('td',{},filled?kr(spec):''),
+    h('td',{className:!filled?'':Math.abs(d)<1?'good':'bad'},filled?kr(d):'')));
+  renderRiks(m);
+  const has=Object.values(m.spec).some(v=>v!==''&&v!=null)||m.riksSpec;
+  const row=$('clearrow');row.replaceChildren();
+  if(!has)return;
+  if(!clearAsk){row.append(h('button',{className:'del',onclick:()=>{clearAsk=true;renderPay()}},'Rensa månadens löneimport'))}
+  else row.append(h('span',{},'Ta bort alla belopp från lönespecen för '+mname(cur)+'? Dina pass ändras inte.'),
+    h('button',{className:'del',onclick:()=>{m.spec={};m.specDays={};delete m.riksSpec;clearAsk=false;openLine=null;saveM();renderAll()}},'Ja, rensa'),
+    h('button',{onclick:()=>{clearAsk=false;renderPay()}},'Avbryt'));
+}
+const allShifts=ym=>[...((months[addMonth(ym,-1)]||{}).shifts||[]),...M(ym).shifts];
+const touching=d=>allShifts(d.slice(0,7)).filter(p=>p.date===d||(p.date===addDays(d,-1)&&calcShift(p,allShifts(d.slice(0,7))).days[d]));
+const tmin=x=>{x=((Math.round(x)%1440)+1440)%1440;return String(Math.floor(x/60)).padStart(2,'0')+':'+String(x%60).padStart(2,'0')};
+function segments(p,c){
+  const empty={ob:[0,0,0,0],otDay:0,otOther:0,work:0,unpaid:0};
+  if(!p.start||!p.end)return Object.keys(c.days).sort().map(d=>({date:d,label:'endast övertid',x:c.days[d]})).concat(Object.keys(c.days).length?[]:[{date:p.date,label:'endast övertid',x:empty}]);
+  const[s,e]=span(p.date,p.start,p.end),out=[];
+  for(let day=Math.floor(s/1440);day<=Math.floor((e-1)/1440);day++){
+    const a=Math.max(s,day*1440),z=Math.min(e,day*1440+1440),d=iso(day*DAY);
+    out.push({date:d,label:tmin(a)+'–'+tmin(z),x:c.days[d]||empty});
+  }
+  for(const d of Object.keys(c.days).sort())if(!out.some(g=>g.date===d))out.push({date:d,label:'övertid',x:c.days[d]});
+  return out.sort((a,b)=>a.date.localeCompare(b.date));
+}
+const dlabel=d=>WD[dow(D(d))]+' '+(+d.slice(8))+'/'+(+d.slice(5,7));
+function showShift(date){
+  const p=touching(date)[0];
+  if(!p){$('shifts').scrollIntoView();return}
+  if(!p.date.startsWith(cur)){cur=p.date.slice(0,7);renderAll()}
+  open=p.id;renderShifts();$('date-'+p.id).scrollIntoView({block:'center'});
+}
+function dayDetail(l,diff,sd){
+  const m=M(cur),ex=diff==null?null:explain(l,diff,sd),marked=new Set(ex?ex.dates||(ex.sets||[]).flat():[]);
+  const dates=[...new Set([...Object.keys(l.days||{}),...Object.keys(sd||{})])].sort();
+  let msg=null;
+  if(ex){
+    if(ex.type==='dated')msg=ex.dates.length?'Skillnaden finns på: '+ex.dates.map(dlabel).join(', ')+'.':'Datumraderna stämmer. Skillnaden ligger i en rad utan datum.';
+    else if(ex.type==='match')msg='Skillnaden är lika stor som ersättningen för '+ex.sets.map(s=>s.map(dlabel).join(' + ')).join(' eller ')+'. Kontrollera '+(ex.sets.length>1?'de dagarna':'det passet')+' först. Det är en ledtråd, inte ett säkert svar.';
+    else msg='Det går inte att peka ut en dag.'+(ex.hours?' Skillnaden motsvarar ungefär '+num(ex.hours)+' h.':'')+(diff>0?' Du har fått mer än uträknat, så leta efter förlängda eller extra pass som saknas i kalendern.':' Jämför timmarna nedan med dina tjänsteturer.');
+  }
+  return h('div',{className:'detail'},msg?h('p',{className:'warn'},msg):null,
+    ...dates.map(d=>{const c=(l.days||{})[d],ps=touching(d);
+      return h('div',{className:marked.has(d)?'day hit':'day'},
+        h('span',{},h('b',{},dlabel(d)),' '+ps.map(p=>p.start?p.start+'–'+p.end:'övertid '+p.otStart+'–'+p.otEnd).join(', ')),
+        h('span',{},(c?(l.unit?qtyTxt(c.qty,l.unit)+' · ':'')+kr(c.amount)+' kr':'inget uträknat')+(sd?' · spec '+kr(sd[d]||0):'')),
+        ps.length?h('button',{onclick:()=>showShift(d)},'Visa pass'):null)}));
+}
+function renderRiks(m){
+  const box=$('riks');box.replaceChildren();box.hidden=!S.riks;
+  if(!S.riks)return;
+  const own=round((+S.riksBelopp||0)*(1-(+(S.riksPct??28))/100));
+  if(!own){box.append(h('p',{className:'mut'},'Rikskortet: fyll i laddat belopp under ”Lön, tillägg och inställningar” så räknas ditt avdrag ut.'));return}
+  const has=m.riksSpec!==''&&m.riksSpec!=null,diff=has?round(m.riksSpec-own):0;
+  box.append(...[h('p',{},h('b',{},'Rikskortet, nettoavdrag: '+kr(own)+' kr'),h('br'),h('span',{className:'mut'},'Dras efter skatt och ingår inte i summan ovan.')),
+    field('Avdrag på lönespecen, kr',m,'riksSpec','number',()=>{saveM();renderPay()},{id:'x-riks',step:'0.01'}),
+    has?h('p',{className:Math.abs(diff)<1?'good':'bad'},Math.abs(diff)<1?'Stämmer':(diff>0?'Draget '+kr(diff)+' kr för mycket':'Draget '+kr(-diff)+' kr för lite')):null].filter(Boolean));
+}
+const ABS=[['sjuk','Sjuk'],['byte','Ledig mot annan dag'],['timmar','Lediga timmar'],['annat','Annat']];
+function renderAbs(){
+  const m=M(cur);m.absence=m.absence||[];
+  const after=()=>{saveM();renderPay();renderAbs()};
+  const calcA=absCalc(S,m.absence,d=>{const R=rateAt(S.rates,d);return R.lon+(S.vik?R.vik:0)+(S.utb?R.utb:0)+R.indiv});
+  $('abs').replaceChildren(...m.absence.sort((a,b)=>(a.date||'').localeCompare(b.date||'')).map(a=>h('div',{className:'row'},
+    field('Datum',a,'date','date',after),pick('Typ',a,'type',ABS,after),field('Timmar (tomt = hel dag)',a,'hours','number',after,{step:'0.25'}),field('Belopp kr (tomt = automatiskt)',a,'amount','number',after,{step:'0.01'}),field('Anteckning',a,'note','text',after),
+    h('p',{className:'mut'},(c=>c.how||c.total?'Beräknat '+kr(c.auto)+' kr'+(c.how?' ('+c.how+')':'')+(a.amount!==''&&a.amount!=null?' · eget belopp används':''):'')(calcA.find(x=>x.id===a.id)||{})),
+    h('button',{className:'del',onclick:()=>{m.absence=m.absence.filter(x=>x!==a);saveM();renderAbs();renderPay()}},'Ta bort'))));
+  if(!m.absence.length)$('abs').replaceChildren(h('p',{className:'mut'},'Inget registrerat den här månaden.'));
+}
+function renderExtra(){
+  const m=M(cur),after=()=>{saveM();renderPay()};
+  $('extra').replaceChildren(...[['sem','Semesterdagar (utbetalningsmånad)'],['ber1','Beredskap enkel, h'],['ber2','Beredskap kval., h'],['ber3','Beredskap storhelg, h'],['rest1','Restid, h'],['rest2','Restid före ledig dag, h'],['other','Övrigt, kr (+/−)']].map(([k,l])=>field(l,m.extra,k,'number',after,{id:'x-'+k,step:'0.01'})));
+}
+const WD=['sön','mån','tis','ons','tor','fre','lör'];
+function renderShifts(){
+  const m=M(cur),box=$('shifts');box.replaceChildren();
+  m.shifts.sort((a,b)=>(a.date+(a.start||'')).localeCompare(b.date+(b.start||'')));
+  let work=0,ot=0;
+  for(const p of m.shifts){
+    const c=calcShift(p,m.shifts);work+=c.work;ot+=c.otDay+c.otOther;
+    const warns=[p.title,c.ovl&&'OBS: '+hdec(c.ovl)+' av passet ligger i övertiden och får därför ingen OB. Övertiden ska börja när ordinarie tid slutar.',p.assumed&&'kontrollera rasten',p.paidSpec&&(Math.abs(c.work-hm(p.paidSpec))>1?'turen anger betald tid '+p.paidSpec+', programmet räknar '+hdec(c.work):'stämmer med turens betalda tid')].filter(Boolean);
+    const segs=segments(p,c),multi=segs.length>1;
+    const el=h('div',{className:'shift'},...segs.map((g,i)=>{
+      const x=g.x,eve=year(+g.date.slice(0,4)).eves[g.date],name=holiday(g.date)||eve;
+      const parts=[x.work&&hdec(x.work),x.unpaid&&'rast −'+x.unpaid+' min',x.ob[1]&&'OB enkel '+hdec(x.ob[1]),x.ob[2]&&'OB kval. '+hdec(x.ob[2]),x.ob[3]&&'storhelg '+hdec(x.ob[3]),(x.otDay+x.otOther)&&'övertid '+hdec(x.otDay+x.otOther)];
+      const grey=[...(i===0?[...warns,multi&&'samma arbetsdag, hela passet '+hdec(c.work)]:[]),...parts].filter(Boolean).join(' · ');
+      return h('div',{className:'top'},
+        h('div',{},h('b',{className:red(g.date)||eve?'red':''},dlabel(g.date)),' '+g.label+(name?' · '+name:''),h('div',{className:'mut'},grey)),
+        i===0?h('button',{onclick:()=>{open=open===p.id?null:p.id;renderShifts()}},open===p.id?'Stäng':'Ändra'):null);
+    }));
+    if(open===p.id){
+      const after=()=>{p.edited=true;delete p.assumed;
+        const ym=p.date.slice(0,7);
+        if(ym!==cur){m.shifts=m.shifts.filter(x=>x!==p);M(ym).shifts.push(p);saveM(ym)}
+        saveM();renderAll()};
+      const F=(l,k,t,a)=>field(l,p,k,t,k==='date'?()=>{if(p.date)after()}:after,{id:k+'-'+p.id,...a});
+      el.append(h('div',{className:'box'},
+        h('div',{className:'row'},F('Datum','date','date'),F('Start','start','time'),F('Slut','end','time')),
+        h('div',{className:'row'},F('Rast från','brStart','time'),F('Rast till','brEnd','time'),F('Rast vid tågtjänst','train','checkbox'),F('Betald (måltidsuppehåll)','brPaid','checkbox')),
+        h('div',{className:'row'},F('Övertid från','otStart','time'),F('Övertid till','otEnd','time'),F('Min fridag','fridag','checkbox'),F('Fristående övertid (minst 3 h)','otMin3','checkbox')),
+        h('div',{className:'row'},pick('OB-typ',p,'obMode',[['auto','Automatiskt efter datum och tid'],['0','Inget OB'],['1','Enkel'],['2','Kvalificerad'],['3','Storhelg']],after),
+          pick('Övertidstyp',p,'otMode',[['auto','Automatiskt'],['day','Vardag (lön/94)'],['other','Övrig tid (lön/72)']],after)),
+        h('div',{className:'row'},...[['tfs','Tidsförskjutning, antal'],['vral','Vrålskubb, antal'],['kryss','Kryssdag, antal'],['undv','Undervisning, elever × dygn'],['korl','Körlärare, elever × dygn']].map(([k,l])=>F(l,k,'number',{min:0,step:1}))),
+        h('div',{},h('button',{className:'del',onclick:()=>{m.shifts=m.shifts.filter(x=>x!==p);if(p.uid)m.deleted.push(p.uid);saveM();renderAll()}},'Ta bort passet'))));
+    }
+    box.append(el);
+  }
+  if(!m.shifts.length)box.append(h('p',{className:'mut'},'Inga pass i '+mname(cur)+' ännu. Importera en iCal-fil eller lägg till ett pass.'));
+  $('sum').textContent=m.shifts.length?m.shifts.length+' pass · '+hdec(work)+' betalda ordinarie timmar · '+hdec(ot)+' övertid':'';
+}
+function renderSettings(){
+  const after=()=>{save('settings');renderPay();renderShifts();warn()};
+  const box=$('settings');
+  const rates=[...S.rates].sort((a,b)=>a.from.localeCompare(b.from));
+  box.replaceChildren(...[
+    h('div',{className:'row'},pick('OB- och restidstabell',S,'table',[['seko','Seko'],['st','ST, SRAT, Sveriges Ingenjörer']],()=>{after();renderSettings()}),
+      field('Standardrast vid import, min (pass över 5 h)',S,'defBreak','number',after,{id:'s-br',min:0})),
+    field('Genomsnittlig veckoarbetstid, h (för sjukavdrag)',S,'veckotid','number',after,{id:'s-vt',min:1,step:'0.01'}),
+    field('Jag har vikarietillägg (skubb)',S,'vik','checkbox',after,{id:'s-vik'}),field('Jag är utbildare/instruktör',S,'utb','checkbox',after,{id:'s-utb'}),
+    field('Jag har reseförmån (SL-kort)',S,'rese','checkbox',()=>{after();renderSettings()},{id:'s-rese'}),
+    S.rese?h('div',{className:'row'},field('Förmånsvärde per månad, kr',S,'reseBelopp','number',after,{id:'s-rsb',min:0,step:'0.01',placeholder:'927'})):null,
+    S.rese?h('p',{className:'mut'},'Förmånen ingår i summan men betalas inte ut. Den beskattas, så den syns på lönespecen som en rad.'):null,
+    field('Jag har löneförmånen Rikskortet',S,'riks','checkbox',()=>{after();renderSettings()},{id:'s-riks'}),
+    S.riks?h('div',{className:'row'},field('Laddat belopp på kortet per månad, kr',S,'riksBelopp','number',after,{id:'s-rb',min:0,step:'0.01'}),
+      field('Arbetsgivarens subvention, %',S,'riksPct','number',after,{id:'s-rp',min:0,max:100})):null,
+    S.riks?h('p',{className:'mut'},'Avtalets § 5 mom 8 nämner Rikskortet för avdelningarna Fordon samt Fastighet och städ, med 28 % subvention. Din del dras efter skatt.'):null,
+    h('p',{className:'mut'},'Varje period gäller från sitt datum. Vid löneökning: lägg till en ny period, så räknas äldre månader med gamla belopp.'),
+    ...rates.map((r,n)=>{
+      const F=(l,o,k)=>field(l,o,k,'number',after,{id:'r'+n+'-'+l,step:'0.01'});
+      return h('div',{className:'box'},
+        h('div',{className:'row between'},field('Gäller från',r,'from','date',()=>{after();renderSettings()},{id:'r'+n+'-from'}),
+          S.rates.length>1&&h('button',{className:'del',onclick:()=>{S.rates=S.rates.filter(x=>x!==r);after();renderSettings()}},'Ta bort perioden')),
+        h('div',{className:'row'},F('Månadslön',r,'lon'),F('Individuellt tillägg',r,'indiv'),F('Vikarietillägg/mån',r,'vik'),F('Utbildare/mån',r,'utb')),
+        h('div',{className:'row'},F('OB enkel/h',r.ob[S.table],0),F('OB kval./h',r.ob[S.table],1),F('OB storhelg/h',r.ob[S.table],2),F('Restid/h',r.ob[S.table],3),F('Restid före ledig dag/h',r.ob[S.table],4)),
+        h('div',{className:'row'},F('Beredskap enkel/h',r.ber,0),F('Beredskap kval./h',r.ber,1),F('Beredskap storhelg/h',r.ber,2)),
+        h('div',{className:'row'},F('Tidsförskjutning',r,'tfs'),F('Vrålskubb',r,'vral'),F('Kryssdag',r,'kryss'),F('Undervisning',r,'undv'),F('Körlärare',r,'korl')));
+    }),
+    h('div',{className:'box'},h('b',{},'Nollställ allt'),
+      h('p',{className:'mut'},'Tar bort alla pass, lönespecar, inställningar och löneperioder från programmet och sparningen på ditt konto. Det går inte att ångra.'),
+      wipeAsk?h('div',{className:'row'},h('b',{},'Är du säker?'),h('button',{className:'del',id:'wipe-yes',onclick:wipe},'Ja, nollställ allt'),h('button',{onclick:()=>{wipeAsk=false;renderSettings()}},'Avbryt'))
+        :h('div',{},h('button',{className:'del',id:'wipe',onclick:()=>{wipeAsk=true;renderSettings()}},'Nollställ all data'))),
+    h('div',{},h('button',{className:'main',onclick:()=>{const last=JSON.parse(JSON.stringify(rates[rates.length-1]));const y=+last.from.slice(0,4)+1;last.from=y+last.from.slice(4);S.rates.push(last);after();renderSettings()}},'Lägg till löneperiod'))
+  ].filter(Boolean));
+}
+let wipeAsk=false;
+async function wipe(){
+  clearTimeout(timer);dirty.clear();
+  let ok=true;
+  try{localStorage.removeItem('lonekollen')}catch(e){}
+  try{if(db){const snap=await db.collection(base).get();for(const d of snap.docs)await db.doc(base+'/'+d.id).delete()}}catch(e){ok=false}
+  S=DEFAULTS();months={};open=null;openLine=null;clearAsk=false;wipeAsk=false;
+  $('import').replaceChildren();$('specimport').replaceChildren();$('turimport').replaceChildren();
+  status(ok?'All data är nollställd':'Nollställt här, men kontot kunde inte rensas. Försök igen.');
+  renderAll();renderSettings();
+}
+function warn(){const l=rateAt(S.rates,addMonth(cur,1)+'-01').lon;$('salwarn').hidden=l!==49318;
+  $('salwarn').textContent='Kontrollera månadslönen: 49 318 kr är steg 4 i lönebilagan från 2024-03-03. Har lönen höjts sedan dess, ändra den under ”Lön, tillägg och inställningar”.'}
+function showImport(res){
+  const box=$('import');
+  if(!res.events.length){box.replaceChildren(h('p',{className:'warn'},'Hittade inga händelser med start- och sluttid i filen. Kontrollera att det är en .ics-fil från ditt schema.'));return}
+  const known=ev=>{const m=months[ev.date.slice(0,7)];if(!m)return{};return{del:m.deleted.includes(ev.uid),old:m.shifts.find(p=>p.uid===ev.uid||(p.date===ev.date&&p.start===ev.start&&p.end===ev.end))}};
+  const items=res.events.map(ev=>{const k=known(ev),lock=k.old&&k.old.edited;
+    return{ev,k,on:!k.del&&!lock,note:k.del?'borttaget tidigare':lock?'ändrat för hand, behålls':k.old?'finns redan, uppdateras':''}});
+  const list=h('div',{className:'list'});
+  const filter=h('input',{type:'search',id:'filter',value:S.filter||''});
+  const go=h('button',{className:'main'});
+  const vis=()=>items.filter(i=>i.ev.title.toLowerCase().includes((S.filter||'').toLowerCase()));
+  const count=()=>go.textContent='Importera '+vis().filter(i=>i.on).length+' pass';
+  const draw=()=>{list.replaceChildren(...vis().map(i=>{const c=h('input',{type:'checkbox',checked:i.on,onchange:()=>{i.on=c.checked;count()}});
+    return h('label',{className:'chk'},c,i.ev.date+' '+i.ev.start+'–'+i.ev.end+' '+i.ev.title+(i.note?' ('+i.note+')':''))}));count()};
+  filter.oninput=()=>{S.filter=filter.value;save('settings');draw()};
+  go.onclick=()=>{
+    let first=null,n=0;
+    for(const{ev,on,k}of vis()){
+      if(!on)continue;
+      const ym=ev.date.slice(0,7),m=M(ym);m.deleted=m.deleted.filter(u=>u!==ev.uid);
+      let{brStart,brEnd}=ev,assumed=false;
+      const s=hm(ev.start),len=(hm(ev.end)-s+1440)%1440,b=+S.defBreak||0;
+      if(!brStart&&b&&len>300){const t=x=>String(Math.floor(x/60)%24).padStart(2,'0')+':'+String(x%60).padStart(2,'0');const at=s+Math.round((len-b)/10)*5;brStart=t(at);brEnd=t(at+b);assumed=true}
+      const data={uid:ev.uid,date:ev.date,start:ev.start,end:ev.end,title:ev.title,brStart,brEnd,assumed};
+      if(k.old)Object.assign(k.old,data);else m.shifts.push({id:Math.random().toString(36).slice(2),train:true,...data});
+      first=first||ym;n++;saveM(ym);
+    }
+    if(first&&!vis().some(i=>i.on&&i.ev.date.startsWith(cur)))cur=first;
+    box.replaceChildren(h('p',{className:'mut'},n+' pass importerade. Kontrollera raster och övertid nedan.'));renderAll();
+  };
+  const sk=res.skipped;
+  box.replaceChildren(h('div',{className:'box'},h('b',{},'Välj vilka händelser som är arbetspass'),h('label',{},'Visa bara rubriker som innehåller',filter),list,
+    sk.allDay?h('p',{className:'mut'},sk.allDay+' heldagshändelser hoppades över.'):null,
+    sk.zero?h('p',{className:'mut'},sk.zero+' händelser utan längd (samma start och slut) hoppades över.'):null,
+    sk.repeat?h('p',{className:'warn'},sk.repeat+' händelser är återkommande. Bara första tillfället läses in, lägg till övriga för hand.'):null,
+    h('div',{className:'row'},go,h('button',{onclick:()=>box.replaceChildren()},'Avbryt'))));
+  draw();
+}
+function renderAll(){$('month').value=cur;warn();renderPay();renderExtra();renderAbs();renderShifts()}
+function go(ym){cur=ym;open=null;openLine=null;clearAsk=false;renderAll()}
+$('month').onchange=e=>{if(e.target.value)go(e.target.value)};
+$('prev').onclick=()=>go(addMonth(cur,-1));
+$('next').onclick=()=>go(addMonth(cur,1));
+$('addabs').onclick=()=>{const m=M(cur);m.absence=m.absence||[];const t=new Date().toLocaleDateString('sv-SE');m.absence.push({id:Math.random().toString(36).slice(2),date:t.startsWith(cur)?t:cur+'-01',type:'sjuk'});saveM();renderAbs()};
+$('add').onclick=()=>{const today=new Date().toLocaleDateString('sv-SE');const p={id:Math.random().toString(36).slice(2),date:today.startsWith(cur)?today:cur+'-01',start:'08:00',end:'16:00',train:true,edited:true};M(cur).shifts.push(p);open=p.id;saveM();renderAll()};
+$('ics').onchange=async e=>{const f=e.target.files[0];if(!f)return;showImport(parseICS(await f.text()));e.target.value=''};
+/* Lönespec som PDF */
+const NAMES={lon:'Månadslön',vik:'Vikarietillägg (skubb)',utb:'Utbildare/instruktör',indiv:'Individuellt lönetillägg',ob1:'OB enkel',ob2:'OB kvalificerad',ob3:'OB storhelg',otd:'Övertid vardag 06–20 (lön/94)',oto:'Övertid övrig tid (lön/72)',tfs:'Tidsförskjutningstillägg',vral:'Vikarietillägg vrålskubb',kryss:'Kryssdagsersättning',undv:'Undervisningstillägg',korl:'Körlärare/handledare',ber1:'Beredskap enkel',ber2:'Beredskap kvalificerad',ber3:'Beredskap storhelg',rest1:'Restid',rest2:'Restid före ledig dag',sem:'Semestertillägg',other:'Övrigt (tillägg eller avdrag)',unk:'Annat på lönespecen',riks:'Rikskortet (nettoavdrag)',rese:'Reseförmån (SL-kort)'};
+function guess(label){
+  const s=label.toLowerCase();
+  if(/reseförmån|reseforman/.test(s))return'rese';
+  if(/rikskort|edenred/.test(s))return/förmån/.test(s)?'':'riks';
+  if(/skatt|netto|utbetal|summa|brutto|ackum|saldo|avgift|pension|tabell|konto/.test(s))return'';
+  const stor=/storhelg/.test(s),kval=/kval/.test(s);
+  if(/beredsk/.test(s))return stor?'ber3':kval?'ber2':'ber1';
+  if(/(^|[^a-zåäö])ob([^a-zåäö]|$)|obekv/.test(s))return stor?'ob3':kval?'ob2':'ob1';
+  if(/övertid|(^|\s)öt(\s|$)/.test(s))return kval||/helg|övrig|\/ ?72/.test(s)?'oto':'otd';
+  const t=[[/vrål/,'vral'],[/skubb|vik(arie)?[- ]?tillägg/,'vik'],[/utbildar|instruktör/,'utb'],[/förskj/,'tfs'],[/kryss/,'kryss'],[/undervis/,'undv'],[/körlär|handled/,'korl'],[/restid/,'rest1'],[/semestertill/,'sem'],[/individ/,'indiv'],[/månadslön|grundlön/,'lon']];
+  const hit=t.find(([r])=>r.test(s));return hit?hit[1]:'';
+}
+const NUM=/^[-−]?\s?(\d{1,3}([  .]\d{3})+|\d+),\d{2}\s?[-−]?(\s?(kr|SEK))?$/i;
+const toNum=s=>{const neg=/[-−]/.test(s);const v=parseFloat(s.replace(/[^\d,]/g,'').replace(',','.'));return neg?-v:v};
+/* items: {str,x,y,w} för en sida */
+function pdfRows(items){
+  const lines=[];
+  for(const it of items.filter(i=>i.str.trim()).sort((a,b)=>b.y-a.y||a.x-b.x)){
+    const l=lines.find(l=>Math.abs(l.y-it.y)<3);
+    if(l)l.items.push(it);else lines.push({y:it.y,items:[it]});
+  }
+  return lines.map(l=>{
+    const cells=[];let end=-1e9;
+    for(const it of l.items.sort((a,b)=>a.x-b.x)){
+      const gap=it.x-end;
+      if(gap<4&&cells.length)cells[cells.length-1]+=(gap>1?' ':'')+it.str;else cells.push(it.str);
+      end=it.x+it.w;
+    }
+    return cells.map(c=>c.trim()).filter(Boolean);
+  });
+}
+function specRows(rows){
+  const out=[];
+  for(const cells of rows){
+    const nums=cells.filter(c=>NUM.test(c));
+    const label=cells.filter(c=>!NUM.test(c)&&/[a-zåäö]{2}/i.test(c)).join(' ').replace(/^\d{2,6}\s+/,'').trim();
+    const ds=[...new Set(cells.join(' ').match(/20\d\d-\d\d-\d\d/g)||[])];
+    if(nums.length&&label)out.push({label,amount:toNum(nums[nums.length-1]),date:ds.length===1?ds[0]:null});
+  }
+  return out;
+}
+function payMonthOf(rows){
+  for(let i=0;i<rows.length;i++){
+    if(!/utbetal|löneperiod|lönedatum/i.test(rows[i].join(' ')))continue;
+    const m=(rows[i].join(' ')+' '+(rows[i+1]||[]).join(' ')).match(/20\d\d-(0[1-9]|1[0-2])/);
+    if(m)return m[0];
+  }
+  return null;
+}
+/* Lönespec som textfil: en rad per löneart */
+function textRows(text){
+  return text.split(/\r?\n/).map(l=>l.trim()).filter(Boolean).map(l=>{
+    const dr=(l.match(/20\d\d-\d\d-\d\d(\s*[-–]\s*20\d\d-\d\d-\d\d)?/)||[''])[0];
+    const nums=l.match(/-?\d+,\d{2}(?!\d)/g)||[];
+    let label=l.replace(dr,' ');nums.forEach(n=>label=label.replace(n,' '));
+    label=label.replace(/^\s*\d{2,6}\s+/,'').replace(/\s+/g,' ').trim();
+    return[label,dr,...nums].filter(Boolean);
+  });
+}
+async function readPdf(file){
+  if(!window.pdfjsLib)throw new Error('lib');
+  const doc=await pdfjsLib.getDocument({data:await file.arrayBuffer(),isEvalSupported:false}).promise;
+  const rows=[];let chars=0;
+  for(let n=1;n<=doc.numPages;n++){
+    const c=await(await doc.getPage(n)).getTextContent();
+    chars+=c.items.reduce((a,i)=>a+i.str.length,0);
+    rows.push(...pdfRows(c.items.map(i=>({str:i.str,x:i.transform[4],y:i.transform[5],w:i.width}))));
+  }
+  rows.image=!specRows(rows).length&&chars<400;
+  return rows;
+}
+function showSpec(rows){
+  const box=$('specimport'),found=specRows(rows);
+  if(!found.length){box.replaceChildren(h('p',{className:'warn'},rows.image?'Den här PDF:en är en bild och saknar text som programmet kan läsa. Det händer när sidan skrivs ut till PDF från en webbvisare. Ladda ner lönespecen som PDF direkt från lönesystemet, eller välj en textfil (.txt) med raderna, så går det att importera.':'Hittade inga belopp i filen. Skriv in beloppen för hand eller välj en textfil (.txt) med raderna.'));return}
+  const norm=s=>s.toLowerCase().replace(/\d+/g,'#');
+  const items=found.map(r=>({...r,id:S.map&&norm(r.label) in S.map?S.map[norm(r.label)]:guess(r.label)}));
+  const found_pay=payMonthOf(rows),pick_={pay:found_pay||addMonth(cur,1)};
+  const row=i=>{
+    const s=h('select',{},h('option',{value:''},'Ta inte med'),...Object.entries(NAMES).map(([v,t])=>h('option',{value:v},t)));
+    s.value=i.id;s.onchange=()=>i.id=s.value;s.setAttribute('aria-label','Löneart för '+i.label);
+    const a=h('input',{type:'number',step:'0.01',value:i.amount,onchange:e=>i.amount=+e.target.value});a.setAttribute('aria-label','Belopp för '+i.label);
+    return h('div',{className:'shift'},h('b',{},i.label+(i.date&&!i.label.includes(i.date)?' · '+i.date:'')),h('div',{className:'row'},a,s));
+  };
+  const matched=items.filter(i=>i.id),rest=items.filter(i=>!i.id);
+  box.replaceChildren(h('div',{className:'box'},
+    h('b',{},'Kontrollera raderna från lönespecen'),
+    field(found_pay?'Utbetalningsmånad (läst från filen)':'Utbetalningsmånad',pick_,'pay','month',()=>{},{id:'s-pay'}),
+    h('div',{className:'list'},...matched.map(row),matched.length?null:h('p',{className:'mut'},'Inga rader kändes igen. Välj löneart för raderna nedan.'),
+      rest.length?h('p',{className:'mut'},'Övriga rader (tas inte med om du inte väljer löneart):'):null,...rest.map(row)),
+    h('p',{className:'mut'},'Importen ersätter tidigare ifyllda lönespecbelopp för månaden.'),
+    h('div',{className:'row'},h('button',{className:'main',onclick:()=>{
+      if(!pick_.pay)return;
+      cur=addMonth(pick_.pay,-1);open=null;
+      const m=M(cur);m.spec={};delete m.riksSpec;m.specDays={};S.map=S.map||{};
+      for(const i of items){
+        if(i.id==='riks'){S.riks=true;m.riksSpec=round((m.riksSpec||0)+Math.abs(i.amount));S.map[norm(i.label)]=i.id}
+        else if(i.id){m.spec[i.id]=round((m.spec[i.id]||0)+i.amount);
+          if(i.date&&i.date.startsWith(cur)){const d=m.specDays[i.id]||(m.specDays[i.id]={});d[i.date]=round((d[i.date]||0)+i.amount)}S.map[norm(i.label)]=i.id}
+        else delete S.map[norm(i.label)];
+      }
+      for(const[id,d]of Object.entries(m.specDays))if(Math.abs(Object.values(d).reduce((a,b)=>a+b,0)-m.spec[id])>=1)delete m.specDays[id];
+      saveM();save('settings');renderAll();renderSettings();
+      box.replaceChildren(h('p',{className:'mut'},'Lönespecen är införd. Jämförelsen visar arbetad månad '+mname(cur)+'.'));
+    }},'För in i jämförelsen'),h('button',{onclick:()=>box.replaceChildren()},'Avbryt'))));
+}
+$('pdf').onchange=async e=>{
+  const f=e.target.files[0];if(!f)return;
+  $('specimport').replaceChildren(h('p',{className:'mut'},'Läser lönespecen …'));
+  try{showSpec(/\.(txt|csv)$/i.test(f.name)?textRows(await f.text()):await readPdf(f))}
+  catch(err){$('specimport').replaceChildren(h('p',{className:'warn'},err.message==='lib'?'PDF-läsaren kunde inte laddas. Kontrollera nätet och ladda om sidan.':err.name==='PasswordException'?'PDF:en är lösenordsskyddad. Spara en kopia utan lösenord och försök igen.':'Filen gick inte att läsa. Välj lönespecen i PDF-format.'))}
+  e.target.value='';
+};
+/* Turinnehåll som PDF (en dag per fil, eller flera) */
+async function readPdfText(file){
+  if(!window.pdfjsLib)throw new Error('lib');
+  const doc=await pdfjsLib.getDocument({data:await file.arrayBuffer(),isEvalSupported:false}).promise;
+  let t=[];
+  for(let n=1;n<=doc.numPages;n++)t.push(...(await(await doc.getPage(n)).getTextContent()).items.map(i=>i.str));
+  return t.map(s=>s.trim()).filter(Boolean).join(' ');
+}
+function parseTours(text){
+  const tours=[];
+  const heads=text.match(/Turinneh[aå]ll/gi)||[];
+  for(const part of heads.length>1?text.split(/Turinneh[aå]ll/i).slice(1):[text]){
+    const date=(part.match(/(20\d\d-\d\d-\d\d)/)||[])[1];
+    const m=part.match(/([A-Za-zÅÄÖåäö0-9]{3,12})\s+Start\s+(\d\d:\d\d)\s+Slut\s+(\d\d:\d\d)(\+*)\s+Betald\s+tid\s+(\d\d:\d\d)/i);
+    if(!date||!m)continue;
+    const rasts=[...part.matchAll(/(\d\d:\d\d)\s+(\d\d:\d\d)\s+(Betald\s?rast|Obetald\s?rast|Rast)(?![a-zåäö])/gi)]
+      .map(r=>({from:r[1],to:r[2],paid:/^betald/i.test(r[3])}));
+    tours.push({date,num:m[1],start:m[2],end:m[3],paidTime:m[5],rasts});
+  }
+  return tours;
+}
+function showTours(list,skipped){
+  const box=$('turimport');
+  if(!list.length){box.replaceChildren(h('p',{className:'warn'},'Hittade ingen tur i filen. Programmet letar efter ”Turinnehåll”, datum, start, slut och betald tid. Är PDF:en en bild går texten inte att läsa.'));return}
+  const uid=t=>'tur|'+t.date+'|'+t.num;
+  const items=list.map(t=>{const old=(months[t.date.slice(0,7)]||{shifts:[]}).shifts.find(p=>p.uid===uid(t)||(p.date===t.date&&p.start===t.start));
+    return{t,old,on:!(old&&old.edited)}});
+  const go=h('button',{className:'main'}),rowsEl=h('div',{className:'list'});
+  const count=()=>go.textContent='Lägg till '+items.filter(i=>i.on).length+' dag(ar)';
+  rowsEl.append(...items.map(i=>{const c=h('input',{type:'checkbox',checked:i.on,onchange:()=>{i.on=c.checked;count()}});const t=i.t;
+    return h('label',{className:'chk'},c,t.date+' · tur '+t.num+' · '+t.start+'–'+t.end+' · betald tid '+t.paidTime+(t.rasts.length?' · rast '+t.rasts.map(r=>r.from+'–'+r.to+(r.paid?' (betald)':' (obetald)')).join(', '):' · ingen rast')+(i.old?(i.old.edited?' (ändrad för hand, behålls)':' (finns redan, uppdateras)'):''))}));
+  go.onclick=()=>{
+    let first=null,n=0;
+    for(const{t,old,on}of items){
+      if(!on)continue;
+      const ym=t.date.slice(0,7),m=M(ym),r=t.rasts.find(x=>!x.paid)||t.rasts[0]||{};
+      const data={uid:uid(t),date:t.date,start:t.start,end:t.end,title:'Tur '+t.num,brStart:r.from||'',brEnd:r.to||'',brPaid:!!r.paid,brForce:r.paid===false,train:r.paid===false?false:true,paidSpec:t.paidTime,assumed:false};
+      if(old)Object.assign(old,data);else m.shifts.push({id:Math.random().toString(36).slice(2),train:true,...data});
+      first=first||ym;n++;saveM(ym);
+    }
+    if(first&&!items.some(i=>i.on&&i.t.date.startsWith(cur)))cur=first;
+    box.replaceChildren(h('p',{className:'mut'},n+' dag(ar) tillagda. Programmet jämför tidsberäkningen med ”Betald tid” från turen.'));renderAll();
+  };
+  count();
+  box.replaceChildren(h('div',{className:'box'},h('b',{},'Turer i filen'),rowsEl,
+    list.some(t=>t.rasts.filter(r=>!r.paid).length>1||(t.rasts.length>1&&!t.rasts.some(r=>!r.paid)))?h('p',{className:'warn'},'Någon tur har flera raster. Bara en läggs in (den obetalda om det finns någon), kontrollera passet.'):null,
+    h('div',{className:'row'},go,h('button',{onclick:()=>box.replaceChildren()},'Avbryt'))));
+}
+$('turpdf').onchange=async e=>{
+  const files=[...e.target.files];if(!files.length)return;
+  $('turimport').replaceChildren(h('p',{className:'mut'},'Läser turer …'));
+  try{const all=[];for(const f of files)all.push(...parseTours(await readPdfText(f)));showTours(all)}
+  catch(err){$('turimport').replaceChildren(h('p',{className:'warn'},err.message==='lib'?'PDF-läsaren kunde inte laddas. Kontrollera nätet och ladda om sidan.':'Filen gick inte att läsa. Välj turinnehållet i PDF-format.'))}
+  e.target.value='';
+};
+/* Data från bild: Claude skriver av bilden, sedan läser samma kod som för textfiler */
+const IMG={s:null,max:1};
+const IMGP={
+ spec:`Bilderna är sidor av en lönespecifikation. Skriv av tabellen som ren text, utan förklaringar och utan kodstaket. Hoppa över personuppgifter (namn, adress, personnummer, anställningsnummer, kontonummer).
+Skriv först en rad "Utbetalningsdatum ÅÅÅÅ-MM-DD" om ett utbetalningsdatum syns. Skriv sedan en rad per lönerad med belopp i kronor, i exakt denna form: <art> <text> <datum eller datumintervall> <antal> <á-pris> <belopp>
+Exempel: 351 OB-tillägg, kvalificerad 2026-09-01 - 2026-09-01 8,00 54,76 438,08
+Använd komma som decimaltecken, inga tusentalsavgränsare och minustecken framför avdrag (till exempel -1873,00). Utelämna kolumner som saknas på raden. Ta inte med rader utan belopp (som uttag av FP-dagar), semesteruppgifter eller summor. Gissa aldrig en siffra du inte kan läsa: utelämna hellre raden.`,
+ tur:`Bilderna visar ett turinnehåll för en lokförare, en tur per bild eller flera bilder för samma tur. Skriv av det som ren text, utan förklaringar och utan kodstaket.
+Första raden: "Turinnehåll ÅÅÅÅ-MM-DD" med turens datum. Andra raden: "<turnummer> Start hh:mm Slut hh:mm Betald tid hh:mm" (behåll ett eventuellt plustecken efter sluttiden, till exempel 07:07+). Därefter en rad för varje rast i turen i formen "hh:mm hh:mm Betald rast" eller "hh:mm hh:mm Rast" (start, slut, namn som det står i turen). Ta inte med andra aktiviteter. Gissa aldrig en tid du inte kan läsa.`};
+function imgError(e){
+  const c=e&&e.code;
+  return c==='not_granted'?'Du tackade nej till att skicka bilden till Claude. Välj bilden igen och tillåt för att läsa den.'
+    :c==='rate_limited'?'För många försök på kort tid. Vänta en stund och försök igen.'
+    :c==='image_rejected'?'Bilden gick inte att använda. Välj en PNG- eller JPEG-bild som inte är för stor.'
+    :c==='cancelled'?'Avbrutet.':'Det gick inte att läsa bilden just nu. Försök igen, eller välj en PDF eller textfil.';
+}
+function setupImage(kind,inputId,wrapId,boxId,after){
+  const input=$(inputId);
+  input.onchange=async e=>{
+    const files=[...e.target.files].slice(0,IMG.max);if(!files.length)return;
+    const box=$(boxId),ctl=new AbortController();
+    box.replaceChildren(h('div',{className:'row'},h('span',{className:'mut'},'Claude läser bilden …'),h('button',{onclick:()=>ctl.abort()},'Avbryt')));
+    try{
+      const{text}=await IMG.s(IMGP[kind],{images:files,signal:ctl.signal,modelTier:'default'});
+      after(text.replace(/```\w*/g,''),box);
+    }catch(err){box.replaceChildren(h('p',{className:'warn'},imgError(err)))}
+    e.target.value='';
+  };
+  return $(wrapId);
+}
+const specFromText=(t,box)=>{const r=textRows(t);if(!specRows(r).length)box.replaceChildren(h('p',{className:'warn'},'Hittade inga lönerader i bilden. Välj en tydligare bild på själva tabellen.'));else showSpec(r)};
+const turFromText=(t,box)=>{const l=parseTours(t);if(!l.length)box.replaceChildren(h('p',{className:'warn'},'Hittade ingen tur i bilden. Välj en bild som visar turens datum, start, slut och betald tid.'));else showTours(l)};
+(async()=>{
+  try{
+    const s=window.claude&&await claude.use('sample');
+    const lim=s&&await s.limits();
+    if(!s||!lim||!lim.images)return;
+    IMG.s=s;IMG.max=lim.images.maxCount||1;
+    const types=(lim.images.mediaTypes||['image/png','image/jpeg']).join(',');
+    $('imgspec').accept=types;$('imgtur').accept=types;
+    setupImage('spec','imgspec','imgspecwrap','specimport',specFromText).hidden=false;
+    setupImage('tur','imgtur','imgturwrap','turimport',turFromText).hidden=false;
+  }catch(e){}
+})();
+/* Endast i den fristående appen: säkerhetskopia och installation */
+(function(){
+  const ta=h('textarea',{rows:6,hidden:true,placeholder:'Klistra in en säkerhetskopia här eller kopiera texten härifrån'}),go2=h('button',{hidden:true,onclick:()=>restore(ta.value)},'Läs in texten ovan');
+  const box=h('section',{},h('h2',{},'Säkerhetskopia'),
+    h('p',{className:'mut'},'Datan sparas bara på den här enheten. Spara en kopia för att flytta den till en annan enhet eller som skydd om webbläsardata rensas.'),
+    h('div',{className:'row'},
+      h('button',{onclick:()=>{
+        const json=JSON.stringify({app:'lonekollen',version:1,S,months}),name='lonekollen-'+new Date().toLocaleDateString('sv-SE')+'.json';
+        const P=window.Capacitor&&Capacitor.Plugins;
+        if(P&&P.Filesystem&&P.Share){
+          P.Filesystem.writeFile({path:name,data:json,directory:'CACHE',encoding:'utf8'})
+            .then(r=>P.Share.share({title:'Lönekollen säkerhetskopia',url:r.uri}))
+            .then(()=>status('Välj var kopian ska sparas')).catch(()=>status('Kunde inte dela filen'));
+          return;
+        }
+        const a=h('a',{href:URL.createObjectURL(new Blob([json],{type:'application/json'})),download:name});
+        document.body.append(a);a.click();a.remove();status('Säkerhetskopia sparad');
+      }},'Spara säkerhetskopia'),
+      h('button',{onclick:()=>{ta.value=JSON.stringify({app:'lonekollen',version:1,S,months});ta.hidden=false;go2.hidden=false;ta.focus();ta.select()}},'Visa som text'),
+      h('label',{},'Läs in säkerhetskopia (ersätter datan på den här enheten)',h('input',{type:'file',accept:'.json,application/json',onchange:async e=>{
+        const f=e.target.files[0];e.target.value='';if(!f)return;restore(await f.text());
+      }}))),ta,go2);
+  function restore(text){
+        try{
+          const d=JSON.parse(text);
+          if(!d||d.app!=='lonekollen'||!d.S||!d.months)throw 0;
+          S={...DEFAULTS(),...d.S};months={};for(const[k,v]of Object.entries(d.months))months[k]=norm(v);
+          save('settings');renderAll();renderSettings();status('Säkerhetskopian är inläst');
+        }catch(x){status('Texten är ingen giltig säkerhetskopia från Lönekollen')}
+  }
+  document.querySelector('main').append(box);
+  if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
+})();
+const lock=v=>['turpdf','pdf','ics','add','month','prev','next'].forEach(i=>$(i).disabled=v);
+lock(true);status('Läser in …');
+Promise.race([load(),new Promise(r=>setTimeout(r,10000))]).then(()=>{if($('saved').textContent==='Läser in …')status('Sparas i den här webbläsaren');lock(false);renderAll();renderSettings()});
+</script>
