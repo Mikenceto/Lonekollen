@@ -194,7 +194,7 @@ function calcMonth(S,shifts,ym,extra){
   if(S.rese)add('rese','Reseförmån (SL-kort)',1,'',+(S.reseBelopp??927));
   if(F.indiv)add('indiv','Individuellt lönetillägg',1,'',F.indiv);
   const prevDay=addDays(ym+'-01',-1);
-  for(const p of shifts.filter(p=>p.date.startsWith(ym)||p.date===prevDay).sort((a,b)=>a.date.localeCompare(b.date))){
+  for(const p of shifts.filter(p=>(p.date.startsWith(ym)||p.date===prevDay)&&!absCovers(extra&&extra.absence,p.date)).sort((a,b)=>a.date.localeCompare(b.date))){
     const c=calcShift(p,shifts);
     /* OB och övertid hör till kalenderdagen då tiden infaller, som på lönespecen */
     for(const[d,x]of Object.entries(c.days)){
@@ -212,7 +212,7 @@ function calcMonth(S,shifts,ym,extra){
     }
   }
   cp=null;
-  for(const a of absCalc(S,(extra&&extra.absence)||[],d=>fixed(rateAt(S.rates,d)))){if(!a.total||!a.date)continue;cp={date:a.date};add('franv','Frånvaro / ledighet',1,'',a.total)}
+  for(const a of absCalc(S,(extra&&extra.absence)||[],d=>fixed(rateAt(S.rates,d)))){if(!a.date)continue;cp={date:a.date};for(const q of a.parts)if(q.amount)add(q.id,q.label,1,'',q.amount)}
   cp=null;
   const x=extra||{},R=rateAt(S.rates,ym+'-28'),ob=R.ob[T];
   const man=(id,l,n,rate,u)=>{n=+n||0;if(n)add(id,l,n,u,n*rate)};
@@ -286,6 +286,15 @@ function parseICS(text){
   events.sort((a,b)=>(a.date+a.start).localeCompare(b.date+b.start));
   return{events,skipped};
 }
+/* Datumintervall som en frånvaropost täcker (pass där räknas inte) */
+const absRange=a=>{if(!a||!a.date)return null;if(a.type==='semester')return[a.date,a.to&&a.to>=a.date?a.to:a.date];if(a.type==='foraldra'&&+a.days>0)return[a.date,addDays(a.date,+a.days-1)];return null};
+const absCovers=(list,d)=>(list||[]).find(a=>{const r=absRange(a);return r&&d>=r[0]&&d<=r[1]});
+function semDays(a){
+  const r=absRange(a);if(!r)return 0;
+  if(a.mode==='egna')return Math.max(0,+a.days||0);
+  let n=0;for(let d=r[0];d<=r[1];d=addDays(d,1)){const w=dow(D(d));if(a.mode==='vard'&&(w===0||w===6||holiday(d)))continue;n++}
+  return n;
+}
 /* Frånvaroavdrag enligt kollektivavtalet §12 mom 4:1 (sjuk, t o m dag 14) och §14 mom 3 c (ledig utan lön, timmar) */
 function absCalc(S,list,monthly){
   const vt=+S.veckotid||40,out=[];let last=null,karens=0;
@@ -300,14 +309,30 @@ function absCalc(S,list,monthly){
       how='karens '+k.toFixed(2).replace('.',',')+' h à '+hr.toFixed(2).replace('.',',')+' kr, resten 20 % avdrag';
     }else if(a.type==='timmar'){auto=-hrs*mon/175;how=hrs.toFixed(2).replace('.',',')+' h × lön/175'}
     else if(a.type==='byte'){how='inget löneavdrag'}
+    let parts=null;
+    if(a.type==='semester'){const n=semDays(a);auto=n*mon*0.008;how=n+' semesterdagar × 0,8 % av månadslönen';parts=[{id:'sem',label:'Semestertillägg 0,8 % per dag',amount:auto}]}
+    if(a.type==='foraldra'){
+      const g=+a.grad||1,days=Math.max(0,+a.days||0),pbb=+S.pbb||59200;
+      /* §14 mom 3: 6 arbetsdagar eller mer = 3,3 % per kalenderdag, annars timmar enligt lön/175 */
+      let av=days>=6?mon*0.033*Math.min(days,30)*g:(+a.hours>0?+a.hours:days*vt/7)*mon/175*g;
+      if(days>=30)av=mon*g*Math.min(1,days/30);
+      /* §13: månadslön minus 30 löneavdrag per dag, för högst 30 dagar per period */
+      const lim=10*pbb/12,dag=mon<=lim?0.9*mon*12/365:(0.9*10*pbb+0.1*(mon*12-10*pbb))/365;
+      const pd=(S.anstAr!==''&&S.anstAr!=null&&+S.anstAr<1)?0:Math.min(30,a.pdays===''||a.pdays==null?days:+a.pdays||0);
+      const lon=pd>0?g*(mon-30*dag)*pd/30:0;
+      parts=[{id:'franv',label:'Frånvaro / ledighet',amount:-av},{id:'forlon',label:'Föräldralön (§ 13)',amount:lon}];
+      auto=-av+lon;
+      how='avdrag '+(days>=6?'3,3 % × '+Math.min(days,30)+' dagar':'lön/175 per timme')+', föräldralön '+(pd>0?pd+' dagar à '+(g*(mon-30*dag)/30).toFixed(2).replace('.',',')+' kr':'ingen');
+    }
     const manual=a.amount===''||a.amount==null?null:+a.amount;
-    out.push({...a,auto:Math.round(auto*100)/100,how,total:manual!==null?manual:Math.round(auto*100)/100});
+    out.push({...a,auto:Math.round(auto*100)/100,how,total:manual!==null?manual:Math.round(auto*100)/100,
+      parts:manual!==null||!parts?[{id:'franv',label:'Frånvaro / ledighet',amount:manual!==null?manual:Math.round(auto*100)/100}]:parts.map(p=>({...p,amount:Math.round(p.amount*100)/100}))});
   }
   return out;
 }
 const DEFAULTS=()=>{
   const base={lon:49318,vik:491,utb:6322,indiv:0,tfs:233,vral:308,kryss:2000,undv:317,korl:530};
-  return{table:'seko',veckotid:40,vik:false,rese:false,reseBelopp:927,utb:false,defBreak:30,filter:'',rates:[
+  return{table:'seko',veckotid:40,pbb:59200,anstAr:'',vik:false,rese:false,reseBelopp:927,utb:false,defBreak:30,filter:'',rates:[
     {from:'2025-05-01',...base,ob:{seko:[23.82,53.20,119.53,81.51,122.20],st:[23.87,53.27,119.71,81.63,122.37]},ber:[41,61,77]},
     {from:'2026-05-01',...base,ob:{seko:[24.49,54.69,122.88,83.79,125.62],st:[24.54,54.76,123.06,83.92,125.80]},ber:[42,63,79]}]};
 };
@@ -440,15 +465,15 @@ function renderRiks(m){
     field('Avdrag på lönespecen, kr',m,'riksSpec','number',()=>{saveM();renderPay()},{id:'x-riks',step:'0.01'}),
     has?h('p',{className:Math.abs(diff)<1?'good':'bad'},Math.abs(diff)<1?'Stämmer':(diff>0?'Draget '+kr(diff)+' kr för mycket':'Draget '+kr(-diff)+' kr för lite')):null].filter(Boolean));
 }
-const ABS=[['sjuk','Sjuk'],['byte','Ledig mot annan dag'],['timmar','Lediga timmar'],['annat','Annat']];
+const ABS=[['semester','Semester'],['sjuk','Sjuk'],['byte','Ledig mot annan dag'],['timmar','Lediga timmar'],['foraldra','Föräldraledighet'],['annat','Annat']];
 function renderAbs(){
   const m=M(cur);m.absence=m.absence||[];
-  const after=()=>{saveM();renderPay();renderAbs()};
+  const after=()=>{saveM();renderPay();renderAbs();renderShifts()};
   const calcA=absCalc(S,m.absence,d=>{const R=rateAt(S.rates,d);return R.lon+(S.vik?R.vik:0)+(S.utb?R.utb:0)+R.indiv});
   $('abs').replaceChildren(...m.absence.sort((a,b)=>(a.date||'').localeCompare(b.date||'')).map(a=>h('div',{className:'row'},
-    field('Datum',a,'date','date',after),pick('Typ',a,'type',ABS,after),field('Timmar (tomt = hel dag)',a,'hours','number',after,{step:'0.25'}),field('Belopp kr (tomt = automatiskt)',a,'amount','number',after,{step:'0.01'}),field('Anteckning',a,'note','text',after),
-    h('p',{className:'mut'},(c=>c.how||c.total?'Beräknat '+kr(c.auto)+' kr'+(c.how?' ('+c.how+')':'')+(a.amount!==''&&a.amount!=null?' · eget belopp används':''):'')(calcA.find(x=>x.id===a.id)||{})),
-    h('button',{className:'del',onclick:()=>{m.absence=m.absence.filter(x=>x!==a);saveM();renderAbs();renderPay()}},'Ta bort'))));
+    field('Datum',a,'date','date',after),pick('Typ',a,'type',ABS,after),...(a.type==='semester'?[field('Till och med',a,'to','date',after),pick('Räkna dagar',a,'mode',[['kal','Alla kalenderdagar'],['vard','Vardagar mån–fre, utan helgdagar'],['egna','Eget antal dagar']],after),...(a.mode==='egna'?[field('Antal semesterdagar',a,'days','number',after,{min:0})]:[])]:a.type==='foraldra'?[field('Antal kalenderdagar',a,'days','number',after,{min:0}),pick('Grad av föräldrapenning',a,'grad',[['1','Hel'],['0.75','Tre fjärdedels'],['0.5','Halv'],['0.25','Fjärdedels']],after),field('Dagar med föräldralön (max 30 per period)',a,'pdays','number',after,{min:0,max:30,placeholder:'alla, max 30'}),field('Timmar (endast vid under 6 dagar)',a,'hours','number',after,{step:'0.25'})]:[field('Timmar (tomt = hel dag)',a,'hours','number',after,{step:'0.25'})]),field('Belopp kr (tomt = automatiskt)',a,'amount','number',after,{step:'0.01'}),field('Anteckning',a,'note','text',after),
+    h('p',{className:'mut'},(a.type==='foraldra'&&S.anstAr!==''&&S.anstAr!=null?'Vid '+S.anstAr+' års anställning ger avtalet föräldralön för högst '+(+S.anstAr>=8?6:+S.anstAr>=6?5:+S.anstAr>=4?4:+S.anstAr>=2?3:+S.anstAr>=1?2:0)+' perioder à 30 dagar. ':'')+((c=>c.how||c.total?'Beräknat '+kr(c.auto)+' kr'+(c.how?' ('+c.how+')':'')+(a.amount!==''&&a.amount!=null?' · eget belopp används':''):'')(calcA.find(x=>x.id===a.id)||{}))),
+    h('button',{className:'del',onclick:()=>{m.absence=m.absence.filter(x=>x!==a);saveM();renderAbs();renderPay();renderShifts()}},'Ta bort'))));
   if(!m.absence.length)$('abs').replaceChildren(h('p',{className:'mut'},'Inget registrerat den här månaden.'));
 }
 function renderExtra(){
@@ -456,11 +481,55 @@ function renderExtra(){
   $('extra').replaceChildren(...[['sem','Semesterdagar (utbetalningsmånad)'],['ber1','Beredskap enkel, h'],['ber2','Beredskap kval., h'],['ber3','Beredskap storhelg, h'],['rest1','Restid, h'],['rest2','Restid före ledig dag, h'],['other','Övrigt, kr (+/−)']].map(([k,l])=>field(l,m.extra,k,'number',after,{id:'x-'+k,step:'0.01'})));
 }
 const WD=['sön','mån','tis','ons','tor','fre','lör'];
+const sel=new Set();let bulk=false,bulkDel=false,bulkVals={},rng={a:'',b:''};
+const tri=(label,key)=>pick(label,bulkVals,key,[['','Ändra ej'],['1','Ja'],['0','Nej']],()=>{});
+function bulkBar(m){
+  const ids=m.shifts.map(p=>p.id),n=ids.filter(i=>sel.has(i)).length;
+  const bar=h('div',{className:'box'},
+    h('div',{className:'row'},
+      h('button',{onclick:()=>{ids.forEach(i=>sel.add(i));renderShifts()}},'Markera alla'),
+      h('button',{onclick:()=>{sel.clear();bulk=false;bulkDel=false;renderShifts()}},'Avmarkera alla'),
+      field('Markera från datum',rng,'a','date',()=>{}),field('till datum',rng,'b','date',()=>{}),
+      h('button',{onclick:()=>{if(!rng.a)return;const b=rng.b||rng.a;m.shifts.forEach(p=>{if(p.date>=rng.a&&p.date<=b)sel.add(p.id)});renderShifts()}},'Markera pass i intervallet')),
+    h('p',{className:'mut'},n+' av '+ids.length+' pass markerade'));
+  if(n){
+    if(!bulkDel)bar.append(h('div',{className:'row'},
+      h('button',{onclick:()=>{bulk=!bulk;renderShifts()}},bulk?'Stäng redigering':'Redigera markerade'),
+      h('button',{className:'del',onclick:()=>{bulkDel=true;renderShifts()}},'Ta bort markerade')));
+    else bar.append(h('div',{className:'row'},h('b',{},'Ta bort '+n+' pass?'),
+      h('button',{className:'del',onclick:()=>{const del=m.shifts.filter(p=>sel.has(p.id));del.forEach(p=>{if(p.uid)m.deleted.push(p.uid)});m.shifts=m.shifts.filter(p=>!sel.has(p.id));sel.clear();bulkDel=false;bulk=false;saveM();renderAll()}},'Ja, ta bort'),
+      h('button',{onclick:()=>{bulkDel=false;renderShifts()}},'Avbryt')));
+    if(bulk&&!bulkDel)bar.append(h('div',{className:'box'},
+      h('p',{className:'mut'},'Fyll bara i det som ska ändras. Tomma fält och "Ändra ej" lämnar passen som de är.'),
+      h('div',{className:'row'},field('Rast från',bulkVals,'brStart','time',()=>{}),field('Rast till',bulkVals,'brEnd','time',()=>{}),tri('Ta bort rast','noBr'),tri('Rast vid tågtjänst','train'),tri('Rast betald','brPaid')),
+      h('div',{className:'row'},field('Övertid från',bulkVals,'otStart','time',()=>{}),field('Övertid till',bulkVals,'otEnd','time',()=>{}),tri('Ta bort övertid','noOt'),tri('Min fridag','fridag'),tri('Fristående övertid (minst 3 h)','otMin3')),
+      h('div',{className:'row'},pick('OB-typ',bulkVals,'obMode',[['','Ändra ej'],['auto','Automatiskt'],['0','Inget OB'],['1','Enkel'],['2','Kvalificerad'],['3','Storhelg']],()=>{}),
+        pick('Övertidstyp',bulkVals,'otMode',[['','Ändra ej'],['auto','Automatiskt'],['day','Vardag (lön/94)'],['other','Övrig tid (lön/72)']],()=>{})),
+      h('button',{className:'main',onclick:()=>{
+        const v=bulkVals;
+        for(const p of m.shifts.filter(p=>sel.has(p.id))){
+          for(const k of ['brStart','brEnd','otStart','otEnd'])if(v[k])p[k]=v[k];
+          if(v.noBr==='1'){delete p.brStart;delete p.brEnd}
+          if(v.noOt==='1'){delete p.otStart;delete p.otEnd}
+          for(const k of ['train','brPaid','fridag','otMin3'])if(v[k]!==''&&v[k]!=null)p[k]=v[k]==='1';
+          for(const k of ['obMode','otMode'])if(v[k])p[k]=v[k];
+          p.edited=true;delete p.assumed;
+        }
+        bulkVals={};bulk=false;saveM();renderAll();status('Ändrade '+n+' pass');
+      }},'Tillämpa på '+n+' pass')));
+  }
+  return bar;
+}
 function renderShifts(){
   const m=M(cur),box=$('shifts');box.replaceChildren();
+  m.shifts.forEach(p=>{if(!p.id)p.id=Math.random().toString(36).slice(2)});
+  [...sel].forEach(i=>{if(!m.shifts.some(p=>p.id===i))sel.delete(i)});
   m.shifts.sort((a,b)=>(a.date+(a.start||'')).localeCompare(b.date+(b.start||'')));
+  if(m.shifts.length)box.append(bulkBar(m));
   let work=0,ot=0;
   for(const p of m.shifts){
+    const cov=absCovers(m.absence,p.date);
+    if(cov){box.append(h('div',{className:'shift'},h('div',{className:'top'},h('div',{},h('input',{type:'checkbox',className:'selbox',checked:sel.has(p.id),onchange:e=>{e.target.checked?sel.add(p.id):sel.delete(p.id);renderShifts()}}),' ',h('b',{},dlabel(p.date)),' '+(p.start?p.start+'–'+p.end:'övertid '+p.otStart+'–'+p.otEnd),h('div',{className:'warn'},'Ligger på '+(cov.type==='semester'?'semester':'föräldraledighet')+' ('+cov.date+'–'+absRange(cov)[1]+') och räknas inte. Ta bort passet eller ändra frånvaron om det är fel.')))));continue}
     const c=calcShift(p,m.shifts);work+=c.work;ot+=c.otDay+c.otOther;
     const warns=[p.title,c.ovl&&'OBS: '+hdec(c.ovl)+' av passet ligger i övertiden och får därför ingen OB. Övertiden ska börja när ordinarie tid slutar.',p.assumed&&'kontrollera rasten',p.paidSpec&&(Math.abs(c.work-hm(p.paidSpec))>1?'turen anger betald tid '+p.paidSpec+', programmet räknar '+hdec(c.work):'stämmer med turens betalda tid')].filter(Boolean);
     const segs=segments(p,c),multi=segs.length>1;
@@ -469,7 +538,7 @@ function renderShifts(){
       const parts=[x.work&&hdec(x.work),x.unpaid&&'rast −'+x.unpaid+' min',x.ob[1]&&'OB enkel '+hdec(x.ob[1]),x.ob[2]&&'OB kval. '+hdec(x.ob[2]),x.ob[3]&&'storhelg '+hdec(x.ob[3]),(x.otDay+x.otOther)&&'övertid '+hdec(x.otDay+x.otOther)];
       const grey=[...(i===0?[...warns,multi&&'samma arbetsdag, hela passet '+hdec(c.work)]:[]),...parts].filter(Boolean).join(' · ');
       return h('div',{className:'top'},
-        h('div',{},h('b',{className:red(g.date)||eve?'red':''},dlabel(g.date)),' '+g.label+(name?' · '+name:''),h('div',{className:'mut'},grey)),
+        h('div',{},i===0?h('input',{type:'checkbox',className:'selbox',title:'Markera passet',checked:sel.has(p.id),onchange:e=>{e.target.checked?sel.add(p.id):sel.delete(p.id);renderShifts()}}):null,' ',h('b',{className:red(g.date)||eve?'red':''},dlabel(g.date)),' '+g.label+(name?' · '+name:''),h('div',{className:'mut'},grey)),
         i===0?h('button',{onclick:()=>{open=open===p.id?null:p.id;renderShifts()}},open===p.id?'Stäng':'Ändra'):null);
     }));
     if(open===p.id){
@@ -499,6 +568,7 @@ function renderSettings(){
   box.replaceChildren(...[
     h('div',{className:'row'},pick('OB- och restidstabell',S,'table',[['seko','Seko'],['st','ST, SRAT, Sveriges Ingenjörer']],()=>{after();renderSettings()}),
       field('Standardrast vid import, min (pass över 5 h)',S,'defBreak','number',after,{id:'s-br',min:0})),
+    h('div',{className:'row'},field('Prisbasbelopp, kr (föräldralön)',S,'pbb','number',after,{id:'s-pbb',min:1}),field('Anställd sammanhängande, hela år (föräldralön)',S,'anstAr','number',()=>{after();renderAbs()},{id:'s-ar',min:0,step:'1'})),
     field('Genomsnittlig veckoarbetstid, h (för sjukavdrag)',S,'veckotid','number',after,{id:'s-vt',min:1,step:'0.01'}),
     field('Jag har vikarietillägg (skubb)',S,'vik','checkbox',after,{id:'s-vik'}),field('Jag är utbildare/instruktör',S,'utb','checkbox',after,{id:'s-utb'}),
     field('Jag har reseförmån (SL-kort)',S,'rese','checkbox',()=>{after();renderSettings()},{id:'s-rese'}),
@@ -577,7 +647,7 @@ function showImport(res){
   draw();
 }
 function renderAll(){$('month').value=cur;warn();renderPay();renderExtra();renderAbs();renderShifts()}
-function go(ym){cur=ym;open=null;openLine=null;clearAsk=false;renderAll()}
+function go(ym){sel.clear();bulk=false;bulkDel=false;cur=ym;open=null;openLine=null;clearAsk=false;renderAll()}
 $('month').onchange=e=>{if(e.target.value)go(e.target.value)};
 $('prev').onclick=()=>go(addMonth(cur,-1));
 $('next').onclick=()=>go(addMonth(cur,1));
